@@ -1,0 +1,36 @@
+# EarPodsRevival
+
+A jailbreak tweak that shows wired headphones as EarPods on iOS 15, with their name and
+Apple's own symbol, instead of the generic “Headphones”.
+
+## Features
+- Name and symbol in the bar of the volume buttons
+- Name and symbol in the Control Center volume, also when expanded
+- A panel in Settings lets you turn the tweak on or off and respring
+
+AirPods, other Bluetooth headphones and the speaker stay the same.
+
+### Limitations
+- The headphone jack is analog and does not say what is connected, so anything plugged into
+  it is shown as EarPods.
+- The AirPlay button and the list of outputs may still say “Headphones” in some places.
+
+## Compatibility
+| | |
+|---|---|
+| iOS | 15 (tested on 15.8.8) |
+| Device | arm64 (tested on iPhone 6s); arm64e is not supported |
+| Jailbreak | Rootless (tested on Dopamine with ElleKit) |
+
+If the tweak does not find the system classes it expects, it changes nothing there.
+
+## Recovery
+- **Something is not working right:** turn EarPodsRevival off in Settings and respring.
+- **SpringBoard keeps crashing:** uninstall EarPodsRevival from Sileo.
+- **You cannot uninstall it:** reboot (the device starts unjailbroken), disable tweak
+  injection in Dopamine, jailbreak again and uninstall.
+
+## License
+[MIT](LICENSE).
+
+Not affiliated with Apple. EarPods is a trademark of Apple Inc.

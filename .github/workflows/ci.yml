@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Pinned so builds are reproducible. Update the values together with the cache key.
+      THEOS_COMMIT: 86ef9717c65f587ed636d481ed7737861ef79597
+      TOOLCHAIN_TAG: test-210562a
+      TOOLCHAIN_SHA256: a72a7a577e2fbe2838b6b5e9c72034fa7d114af96f0e1d4b016f18730ce4056e
+      SDK: iPhoneOS16.5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up environment
+        run: |
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends fakeroot libtinfo6 xz-utils
+
+      - name: Cache Theos
+        id: theos
+        uses: actions/cache@v6
+        with:
+          path: ~/theos
+          key: theos-${{ env.THEOS_COMMIT }}-${{ env.TOOLCHAIN_TAG }}-${{ env.SDK }}
+
+      - name: Install Theos
+        if: steps.theos.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$THEOS"
+          git clone -q https://github.com/theos/theos.git "$THEOS"
+          git -C "$THEOS" checkout -q "$THEOS_COMMIT"
+          git -C "$THEOS" submodule update -q --init --recursive
+          curl -fsSL --retry 3 -o /tmp/toolchain.tar.xz \
+            "https://github.com/L1ghtmann/llvm-project/releases/download/$TOOLCHAIN_TAG/iOSToolchain-x86_64.tar.xz"
+          echo "$TOOLCHAIN_SHA256  /tmp/toolchain.tar.xz" | sha256sum -c
+          tar -xJf /tmp/toolchain.tar.xz -C "$THEOS/toolchain/"
+          "$THEOS/bin/install-sdk" "$SDK" > /dev/null
+
+      - name: Build
+        run: make clean package FINALPACKAGE=1
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: EarPodsRevival-${{ github.sha }}
+          path: packages/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(sed -n 's/^Version: *//p' control)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in control"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: EarPodsRevival-${{ github.sha }}
+          path: packages
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" packages/*.deb --verify-tag --generate-notes --title "EarPodsRevival $GITHUB_REF_NAME"

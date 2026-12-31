@@ -36,20 +36,6 @@
 			<key>action</key>
 			<string>respring</string>
 		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>Only in test versions. Lists classes of iOS, with no personal data.</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Create report</string>
-			<key>action</key>
-			<string>createReport</string>
-		</dict>
 	</array>
 </dict>
 </plist>
