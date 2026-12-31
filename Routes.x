@@ -1,106 +1,88 @@
-// Name and icon of the wired output in the AirPlay button and in the list of outputs.
-// Every place is optional: the ones this iOS does not have are left alone.
+// Name and symbol of the headphone jack in everything that plays: the AirPlay button, the
+// list of outputs (which apps show through MusicUIService) and Apple Music. Each output says what it is, so nothing here
+// depends on when iOS draws it. Every place is optional: the missing ones are left alone.
 
-#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "earpods.h"
 #import "log.h"
 
-@interface MPAVRoute : NSObject
-- (NSString *)routeName;
+@interface MRAVOutputDevice : NSObject
++ (NSString *)localDeviceLocalizedName;
+- (unsigned int)deviceType;
+- (unsigned int)deviceSubtype;
 @end
 
-@interface MRURoutingTableViewCell : UITableViewCell
-- (void)setIconImage:(UIImage *)image;
+@interface MRAVDistantEndpoint : NSObject
+- (NSArray *)outputDevices;
 @end
 
-static char iconKey, earPodsKey;
+@interface MPAVOutputDeviceRoute : NSObject
+- (void *)logicalLeaderOutputDevice;
+@end
 
-// Other headphones can be in the same list, so the name iOS gives to the jack decides.
-static BOOL isJackName(NSString *name) {
-    return [name isEqual:knownJackName] || [name isEqual:EARPODS_NAME];
+// Values of MediaRemote in iOS 15.
+enum { TypeAirPlay = 1, TypeBluetooth = 2, TypeCarPlay = 3 };
+enum { SubtypeHeadphones = 2, SubtypeHeadset = 3 };
+
+static BOOL isJackDevice(id device) {
+    if (![device respondsToSelector:@selector(deviceType)] ||
+        ![device respondsToSelector:@selector(deviceSubtype)]) return NO;
+    unsigned int type = [device deviceType], subtype = [device deviceSubtype];
+    if (type == TypeAirPlay || type == TypeBluetooth || type == TypeCarPlay) return NO;
+    return subtype == SubtypeHeadphones || subtype == SubtypeHeadset;
 }
 
-static BOOL isJackRoute(id route) {
-    return [route respondsToSelector:@selector(routeName)] && isJackName([route routeName]);
+BOOL isJackRoute(id route) {
+    if (![route respondsToSelector:@selector(logicalLeaderOutputDevice)]) return NO;
+    return isJackDevice((__bridge id)[route logicalLeaderOutputDevice]);
 }
+
+%group LocalDevice
+%hook MRAVConcreteOutputDevice
+- (NSString *)name {
+    NSString *name = %orig;
+    return name && isJackDevice(self) ? EARPODS_NAME : name;
+}
+%end
+%end
+
+// The same output, described by another process.
+%group DistantDevice
+%hook MRAVDistantOutputDevice
+- (NSString *)name {
+    NSString *name = %orig;
+    return name && isJackDevice(self) ? EARPODS_NAME : name;
+}
+%end
+%end
+
+%group DistantEndpoint
+%hook MRAVDistantEndpoint
+- (NSString *)localizedName {
+    NSString *name = %orig;
+    NSArray *devices = [self outputDevices];
+    if (!name || devices.count != 1 || !isJackDevice(devices[0])) return name;
+    // Some places want the name of the iPhone and not the one of the output.
+    return [name isEqual:[%c(MRAVOutputDevice) localDeviceLocalizedName]] ? name : EARPODS_NAME;
+}
+%end
+%end
 
 %group RouteName
-%hook MPAVRoute
-- (NSString *)routeName {
-    NSString *name = %orig;
-    return isJackName(name) ? EARPODS_NAME : name;
-}
-%end
-%end
-
-%group OutputRouteName
 %hook MPAVOutputDeviceRoute
 - (NSString *)routeName {
-    NSString *name = %orig;
-    return isJackName(name) ? EARPODS_NAME : name;
+    return isJackRoute(self) ? EARPODS_NAME : %orig;
 }
 %end
 %end
 
-%group EndpointRouteName
-%hook MPAVEndpointRoute
-- (NSString *)routeName {
-    NSString *name = %orig;
-    return isJackName(name) ? EARPODS_NAME : name;
-}
-%end
-%end
-
-%group RouteIcon
+// iOS turns this name into the image, with the size that each place needs.
+%group RouteSymbol
 %hook MPAVRoutingController
-+ (UIImage *)_iconImageForRoute:(id)route {
-    UIImage *image = %orig;
-    return image && isJackRoute(route) ? earPodsImage(image, 0) : image;
++ (NSString *)_iconNameForRoute:(id)route isSymbol:(BOOL)symbol {
+    return symbol && isJackRoute(route) ? @"earpods" : %orig;
 }
-%end
-%end
-
-%group CellRouteIcon
-%hook MPAVRoutingTableViewCell
-- (UIImage *)_iconImageForRoute:(id)route {
-    UIImage *image = %orig;
-    return image && isJackRoute(route) ? earPodsImage(image, 0) : image;
-}
-%end
-%end
-
-// Symbols used by the player. While the jack is in use, its headphones are the EarPods.
-%group PlayerSymbol
-%hook MRUAssetsProvider
-+ (UIImage *)systemImageNamedNumberAware:(NSString *)name {
-    UIImage *image = %orig;
-    if (!image || ![name isEqual:@"headphones"]) return image;
-    if (!jackName) syncJack();
-    return jackName ? earPodsImage(image, 0) : image;
-}
-%end
-%end
-
-// Rows are reused and the title and the icon can come in any order.
-%group ListCell
-%hook MRURoutingTableViewCell
-
-- (void)setTitle:(NSString *)title {
-    BOOL jack = isJackName(title), before = objc_getAssociatedObject(self, &earPodsKey) != nil;
-    objc_setAssociatedObject(self, &earPodsKey, jack ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    %orig(jack ? EARPODS_NAME : title);
-    UIImage *icon = objc_getAssociatedObject(self, &iconKey);
-    if (jack != before && icon) [self setIconImage:icon];
-}
-
-- (void)setIconImage:(UIImage *)image {
-    objc_setAssociatedObject(self, &iconKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    BOOL jack = image && objc_getAssociatedObject(self, &earPodsKey);
-    %orig(jack ? earPodsImage(image, 0) : image);
-}
-
 %end
 %end
 
@@ -112,14 +94,13 @@ static BOOL has(const char *name, NSString *method, BOOL classMethod) {
     return found;
 }
 
+// Only sets up the hooks, so it can run before the app has started.
 void hookRoutes(void) {
-    // The subclasses go first: they may be using the method of MPAVRoute.
-    if (has("MPAVOutputDeviceRoute", @"routeName", NO)) { %init(OutputRouteName); }
-    if (has("MPAVEndpointRoute", @"routeName", NO)) { %init(EndpointRouteName); }
-    if (has("MPAVRoute", @"routeName", NO)) { %init(RouteName); }
-    if (has("MPAVRoutingController", @"_iconImageForRoute:", YES)) { %init(RouteIcon); }
-    if (has("MPAVRoutingTableViewCell", @"_iconImageForRoute:", NO)) { %init(CellRouteIcon); }
-    if (has("MRUAssetsProvider", @"systemImageNamedNumberAware:", YES)) { %init(PlayerSymbol); }
-    if (has("MRURoutingTableViewCell", @"setTitle:", NO) &&
-        has("MRURoutingTableViewCell", @"setIconImage:", NO)) { %init(ListCell); }
+    if (has("MRAVConcreteOutputDevice", @"name", NO)) { %init(LocalDevice); }
+    if (has("MRAVDistantOutputDevice", @"name", NO)) { %init(DistantDevice); }
+    if (has("MRAVDistantEndpoint", @"localizedName", NO) &&
+        has("MRAVDistantEndpoint", @"outputDevices", NO) &&
+        has("MRAVOutputDevice", @"localDeviceLocalizedName", YES)) { %init(DistantEndpoint); }
+    if (has("MPAVOutputDeviceRoute", @"routeName", NO)) { %init(RouteName); }
+    if (has("MPAVRoutingController", @"_iconNameForRoute:isSymbol:", YES)) { %init(RouteSymbol); }
 }

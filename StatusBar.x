@@ -45,12 +45,12 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(void) {
     [bars addObject:self];
     _UIStatusBarDataBluetoothEntry *real = data.bluetoothEntry;
     // A new bar may not get this entry at first.
-    if (!real && jackName && !objc_getAssociatedObject(self, &realEntryKey))
+    if (!real && jackInUse && !objc_getAssociatedObject(self, &realEntryKey))
         real = [%c(_UIStatusBarDataBluetoothEntry) disabledEntry];
     if (real) {
         if (real.enabled) connectedState = real.state;
         objc_setAssociatedObject(self, &realEntryKey, real, OBJC_ASSOCIATION_COPY_NONATOMIC);
-        if (jackName) {
+        if (jackInUse) {
             data = [data copy];
             data.bluetoothEntry = jackEntry();
         }
@@ -64,7 +64,7 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(void) {
 
 - (UIImage *)imageForUpdate:(id)update {
     UIImage *original = %orig;
-    return jackName ? earPodsImage(original, 13) : original;
+    return jackInUse ? earPodsImage(original, 13) : original;
 }
 
 %end

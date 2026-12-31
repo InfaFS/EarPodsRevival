@@ -1,9 +1,8 @@
-// SpringBoard: shows wired headphones as EarPods, with their name and symbol, in the volume
-// bar and in Control Center. The headphone jack does not say what is connected, so
-// anything plugged into it counts as EarPods.
+// Shows wired headphones as EarPods, with their name and symbol. This file has the volume bar
+// and Control Center, in SpringBoard; the player and its outputs are in Routes.x. The headphone jack
+// does not say what is connected, so anything plugged into it counts as EarPods.
 
 #import <AVFoundation/AVFoundation.h>
-#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "earpods.h"
@@ -12,16 +11,14 @@
 
 // Name and icon of an audio output. The icon is either an image or an animated package.
 @interface MRUOutputDeviceAsset : NSObject
-- (NSInteger)type;
 - (UIImage *)icon;
 - (id)packageDescription;
 @end
 
 @interface MRUSystemOutputDeviceRouteController : NSObject
 + (instancetype)sharedController;
-- (void)updateOutputDevices;
 - (NSHashTable *)observers;
-- (MRUOutputDeviceAsset *)primaryOutputDeviceAsset;
+- (MRUOutputDeviceAsset *)systemOutputDeviceAsset;
 @end
 
 @interface MediaControlsVolumeSliderView : UIControl
@@ -42,62 +39,42 @@
 @end
 
 @interface NSObject (EarPodsRevivalRoute)
-- (BOOL)isDeviceRoute;
 - (void)systemOutputDeviceRouteControllerDidUpdateOutputDevices:(id)controller;
 @end
 
-static char localKey, sliderKey;
-NSString *jackName;
-NSString *knownJackName = @"Headphones";
-static void refresh(void);
+static char jackKey, sliderKey;
+BOOL jackInUse;
 
-static NSString *readJackName(void) {
+static BOOL readJack(void) {
     NSArray<AVAudioSessionPortDescription *> *outputs = AVAudioSession.sharedInstance.currentRoute.outputs;
-    if (outputs.count != 1 || ![outputs[0].portType isEqualToString:AVAudioSessionPortHeadphones]) return nil;
-    return outputs[0].portName ?: @"Headphones";
+    return outputs.count == 1 && [outputs[0].portType isEqualToString:AVAudioSessionPortHeadphones];
 }
 
-// Main thread only.
-static void setJackName(NSString *name) {
-    static NSMutableSet *names; // Never released: other threads may be reading the current one.
-    if (!names) names = [NSMutableSet setWithObject:knownJackName];
-    if (name) {
-        [names addObject:name];
-        knownJackName = [names member:name];
-    }
-    BOOL changed = (name != nil) != (jackName != nil);
-    jackName = name ? knownJackName : nil;
-    if (changed) dispatch_async(dispatch_get_main_queue(), ^{ refresh(); });
-}
-
-void syncJack(void) {
-    static CFTimeInterval last;
-    if (!NSThread.isMainThread || CACurrentMediaTime() - last < 0.1) return;
-    last = CACurrentMediaTime();
-    setJackName(readJackName());
-}
-
-// Without making the interface wait. The first answer can still be the old output.
+// For the status bar, without making the interface wait. The first answer can still be the
+// old output.
 static void checkJack(void) {
     for (NSNumber *delay in @[@0, @0.5, @1.5]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            NSString *name = readJackName();
-            dispatch_async(dispatch_get_main_queue(), ^{ setJackName(name); });
+            BOOL inUse = readJack();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (inUse == jackInUse) return;
+                jackInUse = inUse;
+                refreshStatusBar();
+                LOG("jack in use: %d", inUse);
+            });
         });
     }
 }
 
-// Marks the outputs of this iPhone, so an AirPlay one is never taken for the EarPods.
-static id markLocal(id asset, id route) {
-    BOOL local = route && (![route respondsToSelector:@selector(isDeviceRoute)] || [route isDeviceRoute]);
-    if (asset && local && !jackName) syncJack();
-    if (asset && local) objc_setAssociatedObject(asset, &localKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static id markJack(id asset, id route) {
+    if (asset && isJackRoute(route))
+        objc_setAssociatedObject(asset, &jackKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return asset;
 }
 
 static BOOL isEarPods(id asset) {
-    return jackName && asset && objc_getAssociatedObject(asset, &localKey);
+    return asset && objc_getAssociatedObject(asset, &jackKey);
 }
 
 UIImage *earPodsImage(UIImage *original, CGFloat side) {
@@ -126,7 +103,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 %hook MRUOutputDeviceAsset
 
 - (id)initWithOutputDeviceRoute:(id)route {
-    return markLocal(%orig, route);
+    return markJack(%orig, route);
 }
 
 - (NSString *)localizedDisplayTitle {
@@ -146,7 +123,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 %hook MRUSystemOutputDeviceRouteController
 
 - (id)outputDeviceAssetForOutputDeviceRoute:(id)route {
-    return markLocal(%orig, route);
+    return markJack(%orig, route);
 }
 
 %end
@@ -161,7 +138,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
     if (![slider respondsToSelector:@selector(setGlyphImage:)] ||
         ![slider respondsToSelector:@selector(setGlyphPackageDescription:)]) return %orig;
 
-    MRUOutputDeviceAsset *asset = [[%c(MRUSystemOutputDeviceRouteController) sharedController] primaryOutputDeviceAsset];
+    MRUOutputDeviceAsset *asset = [[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceAsset];
     BOOL earPods = isEarPods(asset), before = objc_getAssociatedObject(slider, &sliderKey) != nil;
     if (before && !earPods) slider.glyphImage = nil;
     %orig;
@@ -174,7 +151,6 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
-    checkJack();
     [self updateSliderAsset];
 }
 
@@ -184,25 +160,19 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 %hook SBElasticRouteDisplayContext
 
 + (id)routeContextWithName:(NSString *)name valueTransformer:(id)transformer glyphPackage:(id)package {
-    if (package || !jackName || ![name isEqual:EARPODS_NAME]) return %orig;
+    if (package || ![name isEqual:EARPODS_NAME]) return %orig;
     return [self routeContextWithName:name glyphImage:earPodsImage(nil, 0)];
 }
 
 %end
 
-static void refresh(void) {
+// Whatever was drawn before the hooks were ready is drawn again.
+static void redraw(void) {
     MRUSystemOutputDeviceRouteController *controller = [%c(MRUSystemOutputDeviceRouteController) sharedController];
-    [controller updateOutputDevices];
-    // The outputs may be the same as before for iOS, so everything that shows them is told.
-    if ([controller respondsToSelector:@selector(observers)]) {
-        for (id observer in [controller observers].allObjects) {
-            if ([observer respondsToSelector:@selector(systemOutputDeviceRouteControllerDidUpdateOutputDevices:)])
-                [observer systemOutputDeviceRouteControllerDidUpdateOutputDevices:controller];
-        }
+    for (id observer in [controller observers].allObjects) {
+        if ([observer respondsToSelector:@selector(systemOutputDeviceRouteControllerDidUpdateOutputDevices:)])
+            [observer systemOutputDeviceRouteControllerDidUpdateOutputDevices:controller];
     }
-    refreshStatusBar();
-    MRUOutputDeviceAsset *asset = [controller primaryOutputDeviceAsset];
-    LOG("output changed: wired %d, type %ld, shown as EarPods %d", jackName != nil, (long)asset.type, isEarPods(asset));
 }
 
 static BOOL has(Class class, SEL method, const char *name) {
@@ -220,15 +190,15 @@ static void start(void) {
         !has(asset, @selector(icon), "asset") ||
         !has(asset, @selector(packageDescription), "asset") ||
         !has(controller, @selector(outputDeviceAssetForOutputDeviceRoute:), "controller") ||
-        !has(controller, @selector(updateOutputDevices), "controller") ||
-        !has(controller, @selector(primaryOutputDeviceAsset), "controller") ||
+        !has(controller, @selector(observers), "controller") ||
+        !has(controller, @selector(systemOutputDeviceAsset), "controller") ||
         !has(object_getClass(controller), @selector(sharedController), "controller") ||
         !has(context, @selector(routeContextWithName:valueTransformer:glyphPackage:), "context") ||
         !has(context, @selector(routeContextWithName:glyphImage:), "context") ||
         !has(volume, @selector(viewWillAppear:), "volume") ||
         !has(volume, @selector(updateSliderAsset), "volume")) return;
     %init;
-    hookRoutes();
+    redraw();
     checkJack();
 
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil
@@ -241,6 +211,8 @@ static void start(void) {
 
 %ctor {
     if (!settingsEnabled()) return;
+    hookRoutes();
+    if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     hookStatusBar();
     // Nothing else is touched until SpringBoard has started: using images before can hang it.
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification

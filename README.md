@@ -6,16 +6,19 @@ Apple's own symbol, instead of the generic “Headphones”.
 ## Features
 - Name and symbol in the bar of the volume buttons
 - Name and symbol in the Control Center volume, also when expanded
+- Name and symbol in the AirPlay button and in its list of outputs, in Control Center, the lock
+  screen, Apple Music and Podcasts
 - Icon in the status bar or in Control Center, wherever iOS shows the one of Bluetooth
   headphones
-- A panel in Settings lets you turn the tweak on or off and respring
+- A panel in Settings lets you turn the tweak on or off and respring; close Apple Music and
+  Podcasts too, so they pick up the change
 
 AirPods, other Bluetooth headphones and the speaker stay the same.
 
 ### Limitations
 - The headphone jack is analog and does not say what is connected, so anything plugged into
   it is shown as EarPods.
-- The AirPlay button and the list of outputs may still say “Headphones” in some places.
+- Apps that draw their own list of outputs may still say “Headphones”.
 
 ## Compatibility
 | | |
