@@ -7,6 +7,7 @@
 #import <objc/runtime.h>
 #import "earpods.h"
 #import "log.h"
+#import "report.h"
 #import "settings.h"
 
 // Name and icon of an audio output. The icon is either an image or an animated package.
@@ -41,6 +42,7 @@
 
 @interface AVOutputContext : NSObject
 + (instancetype)sharedAudioPresentationOutputContext;
++ (instancetype)sharedSystemAudioContext;
 - (NSArray *)outputDevices;
 @end
 
@@ -64,6 +66,27 @@ static BOOL readJack(void) {
     return isJackRoute([[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceRoute]);
 }
 
+static NSString *describeContext(SEL which) {
+    Class class = %c(AVOutputContext);
+    if (![class respondsToSelector:which]) return @"none";
+    AVOutputContext *context = which == @selector(sharedSystemAudioContext)
+        ? [class sharedSystemAudioContext] : [class sharedAudioPresentationOutputContext];
+    NSMutableArray *devices = [NSMutableArray array];
+    for (id device in [context outputDevices])
+        [devices addObject:[NSString stringWithFormat:@"%@/%@", [device valueForKey:@"deviceType"], [device valueForKey:@"deviceSubType"]]];
+    return [devices componentsJoinedByString:@"+"];
+}
+
+// What each part of iOS says about the output. AVFoundation counts the types one less.
+static NSString *describeOutput(void) {
+    NSArray *ports = [AVAudioSession.sharedInstance.currentRoute.outputs valueForKey:@"portType"];
+    return [NSString stringWithFormat:@"presentation %@, system %@, route %@, session %@",
+        describeContext(@selector(sharedAudioPresentationOutputContext)),
+        describeContext(@selector(sharedSystemAudioContext)),
+        describeRoute([[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceRoute]),
+        [ports componentsJoinedByString:@"+"]];
+}
+
 // iOS can announce a change of output before the output says what it is now, so the status bar
 // asks again until it settles. A new change starts over. Main thread only.
 void checkJack(void) {
@@ -74,11 +97,12 @@ void checkJack(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL inUse = readJack();
+            note(@"check %lu after %@: jack %d; %@", (unsigned long)check, delay, inUse, describeOutput());
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (check != lastCheck || inUse == jackInUse) return;
                 jackInUse = inUse;
                 refreshStatusBar();
-                LOG("jack in use: %d, after %{public}@ s", inUse, delay);
+                note(@"status bar: jack %d", inUse);
             });
         });
     }
@@ -142,6 +166,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 // iOS calls this on every change of output, also between headphones that are all connected.
 - (void)updateOutputDevices {
     %orig;
+    note(@"event: route controller");
     checkJack();
 }
 
@@ -232,8 +257,14 @@ static void start(void) {
                              AVAudioSessionRouteChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
                                                          queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) { checkJack(); }];
+                                                    usingBlock:^(NSNotification *notification) {
+            note(@"event: %@", name);
+            checkJack();
+        }];
     }
+    startReport(^{
+        return [NSString stringWithFormat:@"jack %d; %@\n%@", jackInUse, describeOutput(), describeStatusBars()];
+    });
     LOG("loaded");
 }
 

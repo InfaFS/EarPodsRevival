@@ -4,7 +4,9 @@
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 #import <dlfcn.h>
+#import <notify.h>
 #import "../log.h"
+#import "../report.h"
 #import "../settings.h"
 
 @interface SBSRelaunchAction : NSObject
@@ -50,6 +52,20 @@
         [self reloadSpecifiers];
         [self showMessage:@"The setting could not be saved."];
     }
+}
+
+- (void)shareReport {
+    [NSFileManager.defaultManager removeItemAtPath:REPORT_PATH error:nil];
+    notify_post(REPORT_REQUEST);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (![NSFileManager.defaultManager fileExistsAtPath:REPORT_PATH]) {
+            [self showMessage:@"There is no report. The tweak has to be on; respring and try again."];
+            return;
+        }
+        [self presentViewController:[[UIActivityViewController alloc]
+            initWithActivityItems:@[[NSURL fileURLWithPath:REPORT_PATH]] applicationActivities:nil]
+                           animated:YES completion:nil];
+    });
 }
 
 - (void)respring {

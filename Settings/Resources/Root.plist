@@ -36,6 +36,20 @@
 			<key>action</key>
 			<string>respring</string>
 		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>If an icon is wrong, share the report while it is still wrong. It has no names of devices.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Share report</string>
+			<key>action</key>
+			<string>shareReport</string>
+		</dict>
 	</array>
 </dict>
 </plist>

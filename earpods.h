@@ -18,7 +18,11 @@ BOOL isJackOutputDevice(id device);
 // The symbol, as large as `original`, or `side` points when there is none.
 UIImage *earPodsImage(UIImage *original, CGFloat side);
 
+// Type and subtype of an output, for the report.
+NSString *describeRoute(id route);
+
 void hookRoutes(void);
 
 void hookStatusBar(void);
 void refreshStatusBar(void);
+NSString *describeStatusBars(void);

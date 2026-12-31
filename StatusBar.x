@@ -6,6 +6,7 @@
 #import <objc/runtime.h>
 #import "earpods.h"
 #import "log.h"
+#import "report.h"
 
 @interface _UIStatusBarDataEntry : NSObject
 @property (getter=isEnabled, nonatomic) BOOL enabled;
@@ -54,6 +55,12 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
     return entry;
 }
 
+static NSString *describeEntry(_UIStatusBarDataBluetoothEntry *entry) {
+    if (!entry) return @"none";
+    return [NSString stringWithFormat:@"enabled %d state %ld battery %@", entry.enabled, (long)entry.state,
+        entry.batteryEntry ? (entry.batteryEntry.enabled ? @"yes" : @"disabled") : @"none"];
+}
+
 %group StatusBar
 
 %hook _UIStatusBar
@@ -67,7 +74,10 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
         real = [%c(_UIStatusBarDataBluetoothEntry) disabledEntry];
     if (real) {
         // Bluetooth headphones were connected, taken off or disconnected: the output may change.
-        if (![real isEqual:objc_getAssociatedObject(self, &realEntryKey)]) checkJack();
+        if (![real isEqual:objc_getAssociatedObject(self, &realEntryKey)]) {
+            note(@"event: bar %p bluetooth %@", self, describeEntry(real));
+            checkJack();
+        }
         objc_setAssociatedObject(self, &realEntryKey, real, OBJC_ASSOCIATION_COPY_NONATOMIC);
         if (jackInUse) {
             data = [data copy];
@@ -92,6 +102,7 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
     id animation = %orig;
     if ([item.identifier isEqual:[[self class] defaultDisplayIdentifier]]) {
         UIImage *image = [self imageForUpdate:update];
+        note(@"draw: item %p jack %d, image %d", self, jackInUse, image != nil);
         if (image && self.imageView.image != image) self.imageView.image = image;
     }
     return animation;
@@ -124,6 +135,24 @@ void hookStatusBar(void) {
         !has(object_getClass(entry), @selector(disabledEntry))) return;
     bars = [NSHashTable weakObjectsHashTable];
     %init(StatusBar);
+}
+
+static void addImages(NSMutableString *out, UIView *view) {
+    if ([view isKindOfClass:[UIImageView class]])
+        [out appendFormat:@"    %s hidden %d alpha %.1f %@\n", object_getClassName(view), view.hidden, view.alpha,
+            [(UIImageView *)view image]];
+    for (UIView *child in view.subviews) addImages(out, child);
+}
+
+NSString *describeStatusBars(void) {
+    NSMutableString *out = [NSMutableString string];
+    for (_UIStatusBar *bar in bars.allObjects) {
+        [out appendFormat:@"bar %p window %s hidden %d, bluetooth %@\n", bar,
+            bar.window ? object_getClassName(bar.window) : "none", bar.hidden,
+            describeEntry(objc_getAssociatedObject(bar, &realEntryKey))];
+        if (bar.window) addImages(out, bar);
+    }
+    return out;
 }
 
 static void updateBar(_UIStatusBar *bar, _UIStatusBarDataBluetoothEntry *entry) {

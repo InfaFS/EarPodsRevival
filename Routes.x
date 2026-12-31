@@ -46,6 +46,13 @@ BOOL isJackOutputDevice(id device) {
     return subtype == SubtypeHeadphones || subtype == SubtypeHeadset;
 }
 
+NSString *describeRoute(id route) {
+    if (![route respondsToSelector:@selector(logicalLeaderOutputDevice)]) return @"none";
+    id device = (__bridge id)[route logicalLeaderOutputDevice];
+    if (![device respondsToSelector:@selector(deviceSubtype)]) return @"no device";
+    return [NSString stringWithFormat:@"%u/%u", [(MRAVOutputDevice *)device deviceType], [device deviceSubtype]];
+}
+
 BOOL isJackRoute(id route) {
     if (![route respondsToSelector:@selector(logicalLeaderOutputDevice)]) return NO;
     return isJackDevice((__bridge id)[route logicalLeaderOutputDevice]);

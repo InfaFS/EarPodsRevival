@@ -31,6 +31,8 @@ If the tweak does not find the system classes it expects, it changes nothing the
 
 ## Recovery
 - **Something is not working right:** turn EarPodsRevival off in Settings and respring.
+- **An icon is wrong:** use “Share report” in Settings while it is still wrong. The report has no
+  names of devices.
 - **SpringBoard keeps crashing:** uninstall EarPodsRevival from Sileo.
 - **You cannot uninstall it:** reboot (the device starts unjailbroken), disable tweak
   injection in Dopamine, jailbreak again and uninstall.
