@@ -15,6 +15,7 @@
 
 @interface _UIStatusBarDataBluetoothEntry : _UIStatusBarDataEntry
 @property (nonatomic) NSInteger state;
+@property (nonatomic, copy) _UIStatusBarDataEntry *batteryEntry;
 @end
 
 // An update: the entries that are nil do not change.
@@ -28,12 +29,17 @@
 
 static NSHashTable<_UIStatusBar *> *bars;
 static char realEntryKey; // What iOS last asked for in each bar, to restore it.
-static NSInteger connectedState = 2;
 
-static _UIStatusBarDataBluetoothEntry *jackEntry(void) {
+// iOS only shows the headphones in this state. Bluetooth ones that are connected but not
+// playing have another, so theirs is never copied.
+static const NSInteger stateInUse = 2;
+
+static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry *real) {
     _UIStatusBarDataBluetoothEntry *entry = [%c(_UIStatusBarDataBluetoothEntry) entry];
     entry.enabled = YES;
-    entry.state = connectedState;
+    entry.state = stateInUse;
+    // Always different from the real one: iOS does not draw the icon again if they are equal.
+    if (!real.batteryEntry) entry.batteryEntry = [%c(_UIStatusBarDataBatteryEntry) disabledEntry];
     return entry;
 }
 
@@ -48,11 +54,10 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(void) {
     if (!real && jackInUse && !objc_getAssociatedObject(self, &realEntryKey))
         real = [%c(_UIStatusBarDataBluetoothEntry) disabledEntry];
     if (real) {
-        if (real.enabled) connectedState = real.state;
         objc_setAssociatedObject(self, &realEntryKey, real, OBJC_ASSOCIATION_COPY_NONATOMIC);
         if (jackInUse) {
             data = [data copy];
-            data.bluetoothEntry = jackEntry();
+            data.bluetoothEntry = jackEntry(real);
         }
     }
     %orig(data);
@@ -84,6 +89,8 @@ void hookStatusBar(void) {
         !has(data, @selector(bluetoothEntry)) || !has(data, @selector(setBluetoothEntry:)) ||
         !has(data, @selector(copyWithZone:)) ||
         !has(entry, @selector(setEnabled:)) || !has(entry, @selector(setState:)) ||
+        !has(entry, @selector(batteryEntry)) || !has(entry, @selector(setBatteryEntry:)) ||
+        !has(object_getClass(%c(_UIStatusBarDataBatteryEntry)), @selector(disabledEntry)) ||
         !has(object_getClass(entry), @selector(entry)) ||
         !has(object_getClass(entry), @selector(disabledEntry))) return;
     bars = [NSHashTable weakObjectsHashTable];

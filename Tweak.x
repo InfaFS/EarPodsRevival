@@ -122,6 +122,12 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 
 %hook MRUSystemOutputDeviceRouteController
 
+// Also runs when changing between headphones that are all connected.
+- (void)updateOutputDevices {
+    %orig;
+    checkJack();
+}
+
 - (id)outputDeviceAssetForOutputDeviceRoute:(id)route {
     return markJack(%orig, route);
 }
@@ -190,6 +196,7 @@ static void start(void) {
         !has(asset, @selector(icon), "asset") ||
         !has(asset, @selector(packageDescription), "asset") ||
         !has(controller, @selector(outputDeviceAssetForOutputDeviceRoute:), "controller") ||
+        !has(controller, @selector(updateOutputDevices), "controller") ||
         !has(controller, @selector(observers), "controller") ||
         !has(controller, @selector(systemOutputDeviceAsset), "controller") ||
         !has(object_getClass(controller), @selector(sharedController), "controller") ||
