@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = EarPodsRevival
 EarPodsRevival_FILES = Tweak.x Routes.x StatusBar.x
 EarPodsRevival_CFLAGS = -fobjc-arc
-EarPodsRevival_FRAMEWORKS = UIKit AVFoundation
+EarPodsRevival_FRAMEWORKS = UIKit AVFoundation QuartzCore
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 

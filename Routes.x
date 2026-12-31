@@ -19,11 +19,11 @@ static char iconKey, earPodsKey;
 
 // Other headphones can be in the same list, so the name iOS gives to the jack decides.
 static BOOL isJackName(NSString *name) {
-    return jackName && ([name isEqual:jackName] || [name isEqual:EARPODS_NAME]);
+    return [name isEqual:knownJackName] || [name isEqual:EARPODS_NAME];
 }
 
 static BOOL isJackRoute(id route) {
-    return jackName && [route respondsToSelector:@selector(routeName)] && isJackName([route routeName]);
+    return [route respondsToSelector:@selector(routeName)] && isJackName([route routeName]);
 }
 
 %group RouteName
@@ -76,7 +76,9 @@ static BOOL isJackRoute(id route) {
 %hook MRUAssetsProvider
 + (UIImage *)systemImageNamedNumberAware:(NSString *)name {
     UIImage *image = %orig;
-    return image && jackName && [name isEqual:@"headphones"] ? earPodsImage(image, 0) : image;
+    if (!image || ![name isEqual:@"headphones"]) return image;
+    if (!jackName) syncJack();
+    return jackName ? earPodsImage(image, 0) : image;
 }
 %end
 %end

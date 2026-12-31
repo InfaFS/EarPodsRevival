@@ -3,6 +3,7 @@
 // anything plugged into it counts as EarPods.
 
 #import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "earpods.h"
@@ -19,6 +20,7 @@
 @interface MRUSystemOutputDeviceRouteController : NSObject
 + (instancetype)sharedController;
 - (void)updateOutputDevices;
+- (NSHashTable *)observers;
 - (MRUOutputDeviceAsset *)primaryOutputDeviceAsset;
 @end
 
@@ -32,6 +34,7 @@
 @end
 
 @interface MRUVolumeViewController : UIViewController
+- (void)updateSliderAsset;
 @end
 
 @interface SBElasticRouteDisplayContext : NSObject
@@ -40,10 +43,13 @@
 
 @interface NSObject (EarPodsRevivalRoute)
 - (BOOL)isDeviceRoute;
+- (void)systemOutputDeviceRouteControllerDidUpdateOutputDevices:(id)controller;
 @end
 
-static char localKey;
+static char localKey, sliderKey;
 NSString *jackName;
+NSString *knownJackName = @"Headphones";
+static void refresh(void);
 
 static NSString *readJackName(void) {
     NSArray<AVAudioSessionPortDescription *> *outputs = AVAudioSession.sharedInstance.currentRoute.outputs;
@@ -51,9 +57,41 @@ static NSString *readJackName(void) {
     return outputs[0].portName ?: @"Headphones";
 }
 
+// Main thread only.
+static void setJackName(NSString *name) {
+    static NSMutableSet *names; // Never released: other threads may be reading the current one.
+    if (!names) names = [NSMutableSet setWithObject:knownJackName];
+    if (name) {
+        [names addObject:name];
+        knownJackName = [names member:name];
+    }
+    BOOL changed = (name != nil) != (jackName != nil);
+    jackName = name ? knownJackName : nil;
+    if (changed) dispatch_async(dispatch_get_main_queue(), ^{ refresh(); });
+}
+
+void syncJack(void) {
+    static CFTimeInterval last;
+    if (!NSThread.isMainThread || CACurrentMediaTime() - last < 0.1) return;
+    last = CACurrentMediaTime();
+    setJackName(readJackName());
+}
+
+// Without making the interface wait. The first answer can still be the old output.
+static void checkJack(void) {
+    for (NSNumber *delay in @[@0, @0.5, @1.5]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
+                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSString *name = readJackName();
+            dispatch_async(dispatch_get_main_queue(), ^{ setJackName(name); });
+        });
+    }
+}
+
 // Marks the outputs of this iPhone, so an AirPlay one is never taken for the EarPods.
 static id markLocal(id asset, id route) {
     BOOL local = route && (![route respondsToSelector:@selector(isDeviceRoute)] || [route isDeviceRoute]);
+    if (asset && local && !jackName) syncJack();
     if (asset && local) objc_setAssociatedObject(asset, &localKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return asset;
 }
@@ -64,17 +102,25 @@ static BOOL isEarPods(id asset) {
 
 UIImage *earPodsImage(UIImage *original, CGFloat side) {
     const CGFloat points = 24;
+    CGFloat target = MAX(original.size.width, original.size.height);
+    if (target <= 0) target = side;
+    static NSCache<NSNumber *, UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    UIImage *cached = [cache objectForKey:@(target)];
+    if (cached) return cached;
+
     UIImage *(^symbol)(CGFloat) = ^(CGFloat size) {
         UIImageConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:size];
         return [UIImage systemImageNamed:@"earpods" withConfiguration:configuration]
             ?: [UIImage systemImageNamed:@"headphones" withConfiguration:configuration];
     };
     UIImage *image = symbol(points);
-    CGFloat target = MAX(original.size.width, original.size.height);
-    if (target <= 0) target = side;
     CGFloat current = MAX(image.size.width, image.size.height);
     if (target > 0 && current > 0) image = symbol(points * target / current);
-    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    if (image) [cache setObject:image forKey:@(target)];
+    return image;
 }
 
 %hook MRUOutputDeviceAsset
@@ -109,14 +155,27 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 %hook MRUVolumeViewController
 
 - (void)updateSliderAsset {
-    %orig;
-    MRUOutputDeviceAsset *asset = [[%c(MRUSystemOutputDeviceRouteController) sharedController] primaryOutputDeviceAsset];
-    if (!isEarPods(asset) || ![self.viewIfLoaded respondsToSelector:@selector(primarySlider)]) return;
-    MediaControlsVolumeSliderView *slider = [(MRUVolumeView *)self.viewIfLoaded primarySlider];
+    MediaControlsVolumeSliderView *slider = nil;
+    if ([self.viewIfLoaded respondsToSelector:@selector(primarySlider)])
+        slider = [(MRUVolumeView *)self.viewIfLoaded primarySlider];
     if (![slider respondsToSelector:@selector(setGlyphImage:)] ||
-        ![slider respondsToSelector:@selector(setGlyphPackageDescription:)]) return;
+        ![slider respondsToSelector:@selector(setGlyphPackageDescription:)]) return %orig;
+
+    MRUOutputDeviceAsset *asset = [[%c(MRUSystemOutputDeviceRouteController) sharedController] primaryOutputDeviceAsset];
+    BOOL earPods = isEarPods(asset), before = objc_getAssociatedObject(slider, &sliderKey) != nil;
+    if (before && !earPods) slider.glyphImage = nil;
+    %orig;
+    objc_setAssociatedObject(slider, &sliderKey, earPods ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!earPods) return;
+    UIImage *image = earPodsImage(nil, 0);
     if (slider.glyphPackageDescription) slider.glyphPackageDescription = nil;
-    if (!slider.glyphImage) slider.glyphImage = earPodsImage(nil, 0);
+    if (slider.glyphImage != image) slider.glyphImage = image;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    checkJack();
+    [self updateSliderAsset];
 }
 
 %end
@@ -132,9 +191,15 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 %end
 
 static void refresh(void) {
-    jackName = readJackName();
     MRUSystemOutputDeviceRouteController *controller = [%c(MRUSystemOutputDeviceRouteController) sharedController];
     [controller updateOutputDevices];
+    // The outputs may be the same as before for iOS, so everything that shows them is told.
+    if ([controller respondsToSelector:@selector(observers)]) {
+        for (id observer in [controller observers].allObjects) {
+            if ([observer respondsToSelector:@selector(systemOutputDeviceRouteControllerDidUpdateOutputDevices:)])
+                [observer systemOutputDeviceRouteControllerDidUpdateOutputDevices:controller];
+        }
+    }
     refreshStatusBar();
     MRUOutputDeviceAsset *asset = [controller primaryOutputDeviceAsset];
     LOG("output changed: wired %d, type %ld, shown as EarPods %d", jackName != nil, (long)asset.type, isEarPods(asset));
@@ -160,15 +225,16 @@ static void start(void) {
         !has(object_getClass(controller), @selector(sharedController), "controller") ||
         !has(context, @selector(routeContextWithName:valueTransformer:glyphPackage:), "context") ||
         !has(context, @selector(routeContextWithName:glyphImage:), "context") ||
+        !has(volume, @selector(viewWillAppear:), "volume") ||
         !has(volume, @selector(updateSliderAsset), "volume")) return;
     %init;
     hookRoutes();
-    refresh();
+    checkJack();
 
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(NSNotification *note) {
-        if ((readJackName() != nil) != (jackName != nil)) refresh();
+        checkJack();
     }];
     LOG("loaded");
 }
