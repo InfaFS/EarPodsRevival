@@ -38,6 +38,7 @@
 @end
 
 static NSHashTable<_UIStatusBar *> *bars;
+static BOOL clearing;
 static char realEntryKey; // What iOS last asked for in each bar, to restore it.
 
 // iOS only shows the headphones in this state. Bluetooth ones that are connected but not
@@ -58,6 +59,7 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
 %hook _UIStatusBar
 
 - (void)updateWithData:(_UIStatusBarData *)data {
+    if (clearing) return %orig;
     [bars addObject:self];
     _UIStatusBarDataBluetoothEntry *real = data.bluetoothEntry;
     // A new bar may not get this entry at first.
@@ -124,12 +126,22 @@ void hookStatusBar(void) {
     %init(StatusBar);
 }
 
-// The hook above decides what to show.
+static void updateBar(_UIStatusBar *bar, _UIStatusBarDataBluetoothEntry *entry) {
+    _UIStatusBarData *data = [%c(_UIStatusBarData) new];
+    data.bluetoothEntry = entry;
+    [bar updateWithData:data];
+}
+
+// Takes the icon out and puts it back: while it stays, iOS can keep the old image. The hook
+// above decides what to show.
 void refreshStatusBar(void) {
-    for (_UIStatusBar *bar in bars.allObjects) {
-        _UIStatusBarData *data = [%c(_UIStatusBarData) new];
-        data.bluetoothEntry = objc_getAssociatedObject(bar, &realEntryKey)
-            ?: [%c(_UIStatusBarDataBluetoothEntry) disabledEntry];
-        [bar updateWithData:data];
-    }
+    [UIView performWithoutAnimation:^{
+        for (_UIStatusBar *bar in bars.allObjects) {
+            clearing = YES;
+            updateBar(bar, [%c(_UIStatusBarDataBluetoothEntry) disabledEntry]);
+            clearing = NO;
+            updateBar(bar, objc_getAssociatedObject(bar, &realEntryKey)
+                ?: [%c(_UIStatusBarDataBluetoothEntry) disabledEntry]);
+        }
+    }];
 }

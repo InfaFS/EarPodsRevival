@@ -12,6 +12,9 @@ void checkJack(void);
 // Whether this output of the player is the headphone jack.
 BOOL isJackRoute(id route);
 
+// The same for an AVOutputDevice.
+BOOL isJackOutputDevice(id device);
+
 // The symbol, as large as `original`, or `side` points when there is none.
 UIImage *earPodsImage(UIImage *original, CGFloat side);
 

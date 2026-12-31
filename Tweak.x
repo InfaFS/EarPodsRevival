@@ -2,6 +2,7 @@
 // and Control Center, in SpringBoard; the player and its outputs are in Routes.x. The headphone jack
 // does not say what is connected, so anything plugged into it counts as EarPods.
 
+#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "earpods.h"
@@ -38,6 +39,11 @@
 + (instancetype)routeContextWithName:(NSString *)name glyphImage:(UIImage *)image;
 @end
 
+@interface AVOutputContext : NSObject
++ (instancetype)sharedAudioPresentationOutputContext;
+- (NSArray *)outputDevices;
+@end
+
 @interface NSObject (EarPodsRevivalRoute)
 - (void)systemOutputDeviceRouteControllerDidUpdateOutputDevices:(id)controller;
 @end
@@ -45,6 +51,18 @@
 static char jackKey, sliderKey;
 BOOL jackInUse;
 static BOOL ready;
+
+// The output chosen in AirPlay, asked directly: the copies that the player keeps can be old.
+// It may ask another process, so never from the main thread.
+static BOOL readJack(void) {
+    Class class = %c(AVOutputContext);
+    if ([class respondsToSelector:@selector(sharedAudioPresentationOutputContext)]) {
+        AVOutputContext *context = [class sharedAudioPresentationOutputContext];
+        NSArray *devices = [context respondsToSelector:@selector(outputDevices)] ? [context outputDevices] : nil;
+        if (devices.count) return devices.count == 1 && isJackOutputDevice(devices[0]);
+    }
+    return isJackRoute([[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceRoute]);
+}
 
 // iOS can announce a change of output before the output says what it is now, so the status bar
 // asks again until it settles. A new change starts over. Main thread only.
@@ -54,13 +72,14 @@ void checkJack(void) {
     NSUInteger check = ++lastCheck;
     for (NSNumber *delay in @[@0, @0.3, @1, @2, @4]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
-                       dispatch_get_main_queue(), ^{
-            if (check != lastCheck) return;
-            BOOL inUse = isJackRoute([[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceRoute]);
-            if (inUse == jackInUse) return;
-            jackInUse = inUse;
-            refreshStatusBar();
-            LOG("jack in use: %d, after %{public}@ s", inUse, delay);
+                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            BOOL inUse = readJack();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (check != lastCheck || inUse == jackInUse) return;
+                jackInUse = inUse;
+                refreshStatusBar();
+                LOG("jack in use: %d, after %{public}@ s", inUse, delay);
+            });
         });
     }
 }
@@ -207,6 +226,14 @@ static void start(void) {
     ready = YES;
     redraw();
     checkJack();
+
+    for (NSString *name in @[@"AVOutputContextOutputDevicesDidChangeNotification",
+                             @"AVOutputContextOutputDeviceDidChangeNotification",
+                             AVAudioSessionRouteChangeNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification *note) { checkJack(); }];
+    }
     LOG("loaded");
 }
 
