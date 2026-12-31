@@ -27,6 +27,16 @@
 - (void)updateWithData:(_UIStatusBarData *)data;
 @end
 
+@interface _UIStatusBarDisplayItem : NSObject
+- (id)identifier;
+@end
+
+@interface _UIStatusBarBluetoothItem : NSObject
++ (id)defaultDisplayIdentifier;
+- (UIImageView *)imageView;
+- (UIImage *)imageForUpdate:(id)update;
+@end
+
 static NSHashTable<_UIStatusBar *> *bars;
 static char realEntryKey; // What iOS last asked for in each bar, to restore it.
 
@@ -72,6 +82,17 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
     return jackInUse ? earPodsImage(original, 13) : original;
 }
 
+// iOS hides the icon of headphones that are connected but not playing, and can show it again
+// with the old image. This sets the right one every time.
+- (id)applyUpdate:(id)update toDisplayItem:(_UIStatusBarDisplayItem *)item {
+    id animation = %orig;
+    if ([item.identifier isEqual:[[self class] defaultDisplayIdentifier]]) {
+        UIImage *image = [self imageForUpdate:update];
+        if (image && self.imageView.image != image) self.imageView.image = image;
+    }
+    return animation;
+}
+
 %end
 %end
 
@@ -86,6 +107,10 @@ void hookStatusBar(void) {
     Class entry = %c(_UIStatusBarDataBluetoothEntry), data = %c(_UIStatusBarData);
     if (!has(%c(_UIStatusBar), @selector(updateWithData:)) ||
         !has(%c(_UIStatusBarBluetoothItem), @selector(imageForUpdate:)) ||
+        !has(%c(_UIStatusBarBluetoothItem), @selector(applyUpdate:toDisplayItem:)) ||
+        !has(%c(_UIStatusBarBluetoothItem), @selector(imageView)) ||
+        !has(object_getClass(%c(_UIStatusBarBluetoothItem)), @selector(defaultDisplayIdentifier)) ||
+        !has(%c(_UIStatusBarDisplayItem), @selector(identifier)) ||
         !has(data, @selector(bluetoothEntry)) || !has(data, @selector(setBluetoothEntry:)) ||
         !has(data, @selector(copyWithZone:)) ||
         !has(entry, @selector(setEnabled:)) || !has(entry, @selector(setState:)) ||

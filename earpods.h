@@ -3,8 +3,7 @@
 
 #define EARPODS_NAME @"EarPods"
 
-// Whether sound goes out through the headphone jack. Only for the status bar: it is known a
-// moment after the change.
+// Whether sound goes out through the headphone jack. Only for the status bar.
 extern BOOL jackInUse;
 
 // Whether this output of the player is the headphone jack.

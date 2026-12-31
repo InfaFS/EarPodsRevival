@@ -2,7 +2,6 @@
 // and Control Center, in SpringBoard; the player and its outputs are in Routes.x. The headphone jack
 // does not say what is connected, so anything plugged into it counts as EarPods.
 
-#import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "earpods.h"
@@ -18,6 +17,7 @@
 @interface MRUSystemOutputDeviceRouteController : NSObject
 + (instancetype)sharedController;
 - (NSHashTable *)observers;
+- (id)systemOutputDeviceRoute;
 - (MRUOutputDeviceAsset *)systemOutputDeviceAsset;
 @end
 
@@ -45,26 +45,15 @@
 static char jackKey, sliderKey;
 BOOL jackInUse;
 
-static BOOL readJack(void) {
-    NSArray<AVAudioSessionPortDescription *> *outputs = AVAudioSession.sharedInstance.currentRoute.outputs;
-    return outputs.count == 1 && [outputs[0].portType isEqualToString:AVAudioSessionPortHeadphones];
-}
-
-// For the status bar, without making the interface wait. The first answer can still be the
-// old output.
-static void checkJack(void) {
-    for (NSNumber *delay in @[@0, @0.5, @1.5]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
-                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            BOOL inUse = readJack();
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (inUse == jackInUse) return;
-                jackInUse = inUse;
-                refreshStatusBar();
-                LOG("jack in use: %d", inUse);
-            });
-        });
-    }
+// Tells the status bar when the output changes to the jack or to something else.
+static void checkJack(MRUSystemOutputDeviceRouteController *controller) {
+    BOOL inUse = isJackRoute([controller systemOutputDeviceRoute]);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (inUse == jackInUse) return;
+        jackInUse = inUse;
+        refreshStatusBar();
+        LOG("jack in use: %d", inUse);
+    });
 }
 
 static id markJack(id asset, id route) {
@@ -122,10 +111,10 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 
 %hook MRUSystemOutputDeviceRouteController
 
-// Also runs when changing between headphones that are all connected.
+// iOS calls this on every change of output, also between headphones that are all connected.
 - (void)updateOutputDevices {
     %orig;
-    checkJack();
+    checkJack(self);
 }
 
 - (id)outputDeviceAssetForOutputDeviceRoute:(id)route {
@@ -197,6 +186,7 @@ static void start(void) {
         !has(asset, @selector(packageDescription), "asset") ||
         !has(controller, @selector(outputDeviceAssetForOutputDeviceRoute:), "controller") ||
         !has(controller, @selector(updateOutputDevices), "controller") ||
+        !has(controller, @selector(systemOutputDeviceRoute), "controller") ||
         !has(controller, @selector(observers), "controller") ||
         !has(controller, @selector(systemOutputDeviceAsset), "controller") ||
         !has(object_getClass(controller), @selector(sharedController), "controller") ||
@@ -206,13 +196,7 @@ static void start(void) {
         !has(volume, @selector(updateSliderAsset), "volume")) return;
     %init;
     redraw();
-    checkJack();
-
-    [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil
-                                                     queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *note) {
-        checkJack();
-    }];
+    checkJack([controller sharedController]);
     LOG("loaded");
 }
 
