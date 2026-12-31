@@ -64,6 +64,8 @@ static _UIStatusBarDataBluetoothEntry *jackEntry(_UIStatusBarDataBluetoothEntry 
     if (!real && jackInUse && !objc_getAssociatedObject(self, &realEntryKey))
         real = [%c(_UIStatusBarDataBluetoothEntry) disabledEntry];
     if (real) {
+        // Bluetooth headphones were connected, taken off or disconnected: the output may change.
+        if (![real isEqual:objc_getAssociatedObject(self, &realEntryKey)]) checkJack();
         objc_setAssociatedObject(self, &realEntryKey, real, OBJC_ASSOCIATION_COPY_NONATOMIC);
         if (jackInUse) {
             data = [data copy];

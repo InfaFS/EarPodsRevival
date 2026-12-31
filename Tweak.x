@@ -44,16 +44,25 @@
 
 static char jackKey, sliderKey;
 BOOL jackInUse;
+static BOOL ready;
 
-// Tells the status bar when the output changes to the jack or to something else.
-static void checkJack(MRUSystemOutputDeviceRouteController *controller) {
-    BOOL inUse = isJackRoute([controller systemOutputDeviceRoute]);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (inUse == jackInUse) return;
-        jackInUse = inUse;
-        refreshStatusBar();
-        LOG("jack in use: %d", inUse);
-    });
+// iOS can announce a change of output before the output says what it is now, so the status bar
+// asks again until it settles. A new change starts over. Main thread only.
+void checkJack(void) {
+    static NSUInteger lastCheck;
+    if (!ready) return;
+    NSUInteger check = ++lastCheck;
+    for (NSNumber *delay in @[@0, @0.3, @1, @2, @4]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{
+            if (check != lastCheck) return;
+            BOOL inUse = isJackRoute([[%c(MRUSystemOutputDeviceRouteController) sharedController] systemOutputDeviceRoute]);
+            if (inUse == jackInUse) return;
+            jackInUse = inUse;
+            refreshStatusBar();
+            LOG("jack in use: %d, after %{public}@ s", inUse, delay);
+        });
+    }
 }
 
 static id markJack(id asset, id route) {
@@ -114,7 +123,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
 // iOS calls this on every change of output, also between headphones that are all connected.
 - (void)updateOutputDevices {
     %orig;
-    checkJack(self);
+    checkJack();
 }
 
 - (id)outputDeviceAssetForOutputDeviceRoute:(id)route {
@@ -195,8 +204,9 @@ static void start(void) {
         !has(volume, @selector(viewWillAppear:), "volume") ||
         !has(volume, @selector(updateSliderAsset), "volume")) return;
     %init;
+    ready = YES;
     redraw();
-    checkJack([controller sharedController]);
+    checkJack();
     LOG("loaded");
 }
 

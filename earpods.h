@@ -6,6 +6,9 @@
 // Whether sound goes out through the headphone jack. Only for the status bar.
 extern BOOL jackInUse;
 
+// Updates it, now and until the output settles.
+void checkJack(void);
+
 // Whether this output of the player is the headphone jack.
 BOOL isJackRoute(id route);
 
