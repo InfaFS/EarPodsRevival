@@ -5,10 +5,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "earpods.h"
 #import "log.h"
 #import "settings.h"
-
-#define NAME @"EarPods"
 
 // Name and icon of an audio output. The icon is either an image or an animated package.
 @interface MRUOutputDeviceAsset : NSObject
@@ -44,11 +43,12 @@
 @end
 
 static char localKey;
-static BOOL wired; // Sound is going out through the jack.
+NSString *jackName;
 
-static BOOL readWired(void) {
+static NSString *readJackName(void) {
     NSArray<AVAudioSessionPortDescription *> *outputs = AVAudioSession.sharedInstance.currentRoute.outputs;
-    return outputs.count == 1 && [outputs[0].portType isEqualToString:AVAudioSessionPortHeadphones];
+    if (outputs.count != 1 || ![outputs[0].portType isEqualToString:AVAudioSessionPortHeadphones]) return nil;
+    return outputs[0].portName ?: @"Headphones";
 }
 
 // Marks the outputs of this iPhone, so an AirPlay one is never taken for the EarPods.
@@ -59,18 +59,21 @@ static id markLocal(id asset, id route) {
 }
 
 static BOOL isEarPods(id asset) {
-    return wired && asset && objc_getAssociatedObject(asset, &localKey);
+    return jackName && asset && objc_getAssociatedObject(asset, &localKey);
 }
 
-static UIImage *earPodsImage(void) {
-    static UIImage *image;
-    if (!image) {
-        UIImageConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:24];
-        image = [[UIImage systemImageNamed:@"earpods" withConfiguration:size]
-            ?: [UIImage systemImageNamed:@"headphones" withConfiguration:size]
-            imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    }
-    return image;
+UIImage *earPodsImage(UIImage *original) {
+    const CGFloat points = 24;
+    UIImage *(^symbol)(CGFloat) = ^(CGFloat size) {
+        UIImageConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:size];
+        return [UIImage systemImageNamed:@"earpods" withConfiguration:configuration]
+            ?: [UIImage systemImageNamed:@"headphones" withConfiguration:configuration];
+    };
+    UIImage *image = symbol(points);
+    CGFloat target = MAX(original.size.width, original.size.height);
+    CGFloat side = MAX(image.size.width, image.size.height);
+    if (target > 0 && side > 0) image = symbol(points * target / side);
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
 %hook MRUOutputDeviceAsset
@@ -80,11 +83,11 @@ static UIImage *earPodsImage(void) {
 }
 
 - (NSString *)localizedDisplayTitle {
-    return isEarPods(self) ? NAME : %orig;
+    return isEarPods(self) ? EARPODS_NAME : %orig;
 }
 
 - (UIImage *)icon {
-    return isEarPods(self) ? earPodsImage() : %orig;
+    return isEarPods(self) ? earPodsImage(nil) : %orig;
 }
 
 - (id)packageDescription {
@@ -112,7 +115,7 @@ static UIImage *earPodsImage(void) {
     if (![slider respondsToSelector:@selector(setGlyphImage:)] ||
         ![slider respondsToSelector:@selector(setGlyphPackageDescription:)]) return;
     if (slider.glyphPackageDescription) slider.glyphPackageDescription = nil;
-    if (!slider.glyphImage) slider.glyphImage = earPodsImage();
+    if (!slider.glyphImage) slider.glyphImage = earPodsImage(nil);
 }
 
 %end
@@ -121,18 +124,18 @@ static UIImage *earPodsImage(void) {
 %hook SBElasticRouteDisplayContext
 
 + (id)routeContextWithName:(NSString *)name valueTransformer:(id)transformer glyphPackage:(id)package {
-    if (package || !wired || ![name isEqual:NAME]) return %orig;
-    return [self routeContextWithName:name glyphImage:earPodsImage()];
+    if (package || !jackName || ![name isEqual:EARPODS_NAME]) return %orig;
+    return [self routeContextWithName:name glyphImage:earPodsImage(nil)];
 }
 
 %end
 
 static void refresh(void) {
-    wired = readWired();
+    jackName = readJackName();
     MRUSystemOutputDeviceRouteController *controller = [%c(MRUSystemOutputDeviceRouteController) sharedController];
     [controller updateOutputDevices];
     MRUOutputDeviceAsset *asset = [controller primaryOutputDeviceAsset];
-    LOG("output changed: wired %d, type %ld, shown as EarPods %d", wired, (long)asset.type, isEarPods(asset));
+    LOG("output changed: wired %d, type %ld, shown as EarPods %d", jackName != nil, (long)asset.type, isEarPods(asset));
 }
 
 static BOOL has(Class class, SEL method, const char *name) {
@@ -157,12 +160,13 @@ static void start(void) {
         !has(context, @selector(routeContextWithName:glyphImage:), "context") ||
         !has(volume, @selector(updateSliderAsset), "volume")) return;
     %init;
+    hookRoutes();
     refresh();
 
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(NSNotification *note) {
-        if (readWired() != wired) refresh();
+        if ((readJackName() != nil) != (jackName != nil)) refresh();
     }];
     LOG("loaded");
 }
