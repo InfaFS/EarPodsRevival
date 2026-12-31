@@ -1,6 +1,6 @@
 Package: io.github.infafs.earpodsrevival
 Name: EarPodsRevival
-Version: 0.2.1
+Version: 0.3.0
 Architecture: iphoneos-arm
 Description: Shows wired headphones as EarPods, with their name and symbol, in the volume bar and Control Center.
 Maintainer: InfaFS

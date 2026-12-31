@@ -6,6 +6,8 @@ Apple's own symbol, instead of the generic “Headphones”.
 ## Features
 - Name and symbol in the bar of the volume buttons
 - Name and symbol in the Control Center volume, also when expanded
+- Icon in the status bar or in Control Center, wherever iOS shows the one of Bluetooth
+  headphones
 - A panel in Settings lets you turn the tweak on or off and respring
 
 AirPods, other Bluetooth headphones and the speaker stay the same.

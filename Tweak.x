@@ -62,7 +62,7 @@ static BOOL isEarPods(id asset) {
     return jackName && asset && objc_getAssociatedObject(asset, &localKey);
 }
 
-UIImage *earPodsImage(UIImage *original) {
+UIImage *earPodsImage(UIImage *original, CGFloat side) {
     const CGFloat points = 24;
     UIImage *(^symbol)(CGFloat) = ^(CGFloat size) {
         UIImageConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:size];
@@ -71,8 +71,9 @@ UIImage *earPodsImage(UIImage *original) {
     };
     UIImage *image = symbol(points);
     CGFloat target = MAX(original.size.width, original.size.height);
-    CGFloat side = MAX(image.size.width, image.size.height);
-    if (target > 0 && side > 0) image = symbol(points * target / side);
+    if (target <= 0) target = side;
+    CGFloat current = MAX(image.size.width, image.size.height);
+    if (target > 0 && current > 0) image = symbol(points * target / current);
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
@@ -87,7 +88,7 @@ UIImage *earPodsImage(UIImage *original) {
 }
 
 - (UIImage *)icon {
-    return isEarPods(self) ? earPodsImage(nil) : %orig;
+    return isEarPods(self) ? earPodsImage(nil, 0) : %orig;
 }
 
 - (id)packageDescription {
@@ -115,7 +116,7 @@ UIImage *earPodsImage(UIImage *original) {
     if (![slider respondsToSelector:@selector(setGlyphImage:)] ||
         ![slider respondsToSelector:@selector(setGlyphPackageDescription:)]) return;
     if (slider.glyphPackageDescription) slider.glyphPackageDescription = nil;
-    if (!slider.glyphImage) slider.glyphImage = earPodsImage(nil);
+    if (!slider.glyphImage) slider.glyphImage = earPodsImage(nil, 0);
 }
 
 %end
@@ -125,7 +126,7 @@ UIImage *earPodsImage(UIImage *original) {
 
 + (id)routeContextWithName:(NSString *)name valueTransformer:(id)transformer glyphPackage:(id)package {
     if (package || !jackName || ![name isEqual:EARPODS_NAME]) return %orig;
-    return [self routeContextWithName:name glyphImage:earPodsImage(nil)];
+    return [self routeContextWithName:name glyphImage:earPodsImage(nil, 0)];
 }
 
 %end
@@ -134,6 +135,7 @@ static void refresh(void) {
     jackName = readJackName();
     MRUSystemOutputDeviceRouteController *controller = [%c(MRUSystemOutputDeviceRouteController) sharedController];
     [controller updateOutputDevices];
+    refreshStatusBar();
     MRUOutputDeviceAsset *asset = [controller primaryOutputDeviceAsset];
     LOG("output changed: wired %d, type %ld, shown as EarPods %d", jackName != nil, (long)asset.type, isEarPods(asset));
 }
@@ -173,7 +175,8 @@ static void start(void) {
 
 %ctor {
     if (!settingsEnabled()) return;
-    // Nothing is touched until SpringBoard has started: using images before can hang it.
+    hookStatusBar();
+    // Nothing else is touched until SpringBoard has started: using images before can hang it.
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification
                                                     object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {

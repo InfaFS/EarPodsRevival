@@ -57,7 +57,7 @@ static BOOL isJackRoute(id route) {
 %hook MPAVRoutingController
 + (UIImage *)_iconImageForRoute:(id)route {
     UIImage *image = %orig;
-    return image && isJackRoute(route) ? earPodsImage(image) : image;
+    return image && isJackRoute(route) ? earPodsImage(image, 0) : image;
 }
 %end
 %end
@@ -66,7 +66,7 @@ static BOOL isJackRoute(id route) {
 %hook MPAVRoutingTableViewCell
 - (UIImage *)_iconImageForRoute:(id)route {
     UIImage *image = %orig;
-    return image && isJackRoute(route) ? earPodsImage(image) : image;
+    return image && isJackRoute(route) ? earPodsImage(image, 0) : image;
 }
 %end
 %end
@@ -76,7 +76,7 @@ static BOOL isJackRoute(id route) {
 %hook MRUAssetsProvider
 + (UIImage *)systemImageNamedNumberAware:(NSString *)name {
     UIImage *image = %orig;
-    return image && jackName && [name isEqual:@"headphones"] ? earPodsImage(image) : image;
+    return image && jackName && [name isEqual:@"headphones"] ? earPodsImage(image, 0) : image;
 }
 %end
 %end
@@ -96,7 +96,7 @@ static BOOL isJackRoute(id route) {
 - (void)setIconImage:(UIImage *)image {
     objc_setAssociatedObject(self, &iconKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     BOOL jack = image && objc_getAssociatedObject(self, &earPodsKey);
-    %orig(jack ? earPodsImage(image) : image);
+    %orig(jack ? earPodsImage(image, 0) : image);
 }
 
 %end
