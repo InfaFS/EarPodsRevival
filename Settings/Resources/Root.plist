@@ -10,15 +10,31 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Test version. Connect the EarPods and play something first. The report lists classes of iOS and the type of audio output, with no personal data.</string>
+			<string>Anything connected to the headphone jack is shown as EarPods. Respring to apply the change.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Enabled</string>
+			<key>key</key>
+			<string>Enabled</string>
+			<key>default</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>To remove the tweak completely, uninstall it from Sileo.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>Create report</string>
+			<string>Respring</string>
 			<key>action</key>
-			<string>createReport</string>
+			<string>respring</string>
 		</dict>
 	</array>
 </dict>

@@ -1,8 +1,8 @@
 Package: io.github.infafs.earpodsrevival
 Name: EarPodsRevival
-Version: 0.0.1
+Version: 0.1.0
 Architecture: iphoneos-arm
-Description: Test version: writes a report about the volume classes of this iOS. Changes nothing.
+Description: Shows wired headphones as EarPods, with their name and symbol, in the volume bar and Control Center.
 Maintainer: InfaFS
 Author: InfaFS
 Section: Tweaks
