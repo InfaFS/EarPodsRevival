@@ -39,7 +39,7 @@
 @end
 
 static NSHashTable<_UIStatusBar *> *bars;
-static BOOL clearing;
+static char imageKey;
 static char realEntryKey; // What iOS last asked for in each bar, to restore it.
 
 // iOS only shows the headphones in this state. Bluetooth ones that are connected but not
@@ -66,7 +66,6 @@ static NSString *describeEntry(_UIStatusBarDataBluetoothEntry *entry) {
 %hook _UIStatusBar
 
 - (void)updateWithData:(_UIStatusBarData *)data {
-    if (clearing) return %orig;
     [bars addObject:self];
     _UIStatusBarDataBluetoothEntry *real = data.bluetoothEntry;
     // A new bar may not get this entry at first.
@@ -93,17 +92,21 @@ static NSString *describeEntry(_UIStatusBarDataBluetoothEntry *entry) {
 
 - (UIImage *)imageForUpdate:(id)update {
     UIImage *original = %orig;
-    return jackInUse ? earPodsImage(original, 13) : original;
+    if (!jackInUse) return original;
+    UIImage *image = earPodsImage(original, 13);
+    objc_setAssociatedObject(self, &imageKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return image;
 }
 
-// iOS hides the icon of headphones that are connected but not playing, and can show it again
-// with the old image. This sets the right one every time.
+// Other tweaks change the image above while Bluetooth headphones are connected, even if the
+// sound goes out through the jack. PodsPro2Revival does, so the EarPods are set at the end.
 - (id)applyUpdate:(id)update toDisplayItem:(_UIStatusBarDisplayItem *)item {
     id animation = %orig;
-    if ([item.identifier isEqual:[[self class] defaultDisplayIdentifier]]) {
-        UIImage *image = [self imageForUpdate:update];
-        note(@"draw: item %p jack %d, image %d", self, jackInUse, image != nil);
-        if (image && self.imageView.image != image) self.imageView.image = image;
+    UIImage *image = jackInUse ? objc_getAssociatedObject(self, &imageKey) : nil;
+    if (image && [item.identifier isEqual:[[self class] defaultDisplayIdentifier]]) {
+        BOOL replaced = self.imageView.image != image;
+        if (replaced) self.imageView.image = image;
+        note(@"draw: EarPods, another image was there %d", replaced);
     }
     return animation;
 }
@@ -161,16 +164,10 @@ static void updateBar(_UIStatusBar *bar, _UIStatusBarDataBluetoothEntry *entry) 
     [bar updateWithData:data];
 }
 
-// Takes the icon out and puts it back: while it stays, iOS can keep the old image. The hook
-// above decides what to show.
+// The hook above decides what to show.
 void refreshStatusBar(void) {
-    [UIView performWithoutAnimation:^{
-        for (_UIStatusBar *bar in bars.allObjects) {
-            clearing = YES;
-            updateBar(bar, [%c(_UIStatusBarDataBluetoothEntry) disabledEntry]);
-            clearing = NO;
-            updateBar(bar, objc_getAssociatedObject(bar, &realEntryKey)
-                ?: [%c(_UIStatusBarDataBluetoothEntry) disabledEntry]);
-        }
-    }];
+    for (_UIStatusBar *bar in bars.allObjects) {
+        updateBar(bar, objc_getAssociatedObject(bar, &realEntryKey)
+            ?: [%c(_UIStatusBarDataBluetoothEntry) disabledEntry]);
+    }
 }

@@ -93,7 +93,7 @@ void checkJack(void) {
     static NSUInteger lastCheck;
     if (!ready) return;
     NSUInteger check = ++lastCheck;
-    for (NSNumber *delay in @[@0, @0.3, @1, @2, @4]) {
+    for (NSNumber *delay in @[@0, @0.3, @1]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL inUse = readJack();
