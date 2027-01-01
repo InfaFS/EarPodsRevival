@@ -4,6 +4,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "core.h"
 #import "earpods.h"
 #import "log.h"
 
@@ -26,24 +27,15 @@
 - (NSInteger)deviceSubType;
 @end
 
-// Values of MediaRemote in iOS 15.
-enum { TypeAirPlay = 1, TypeBluetooth = 2, TypeCarPlay = 3 };
-enum { SubtypeHeadphones = 2, SubtypeHeadset = 3 };
-
 static BOOL isJackDevice(id device) {
     if (![device respondsToSelector:@selector(deviceType)] ||
         ![device respondsToSelector:@selector(deviceSubtype)]) return NO;
-    unsigned int type = [(MRAVOutputDevice *)device deviceType], subtype = [device deviceSubtype];
-    if (type == TypeAirPlay || type == TypeBluetooth || type == TypeCarPlay) return NO;
-    return subtype == SubtypeHeadphones || subtype == SubtypeHeadset;
+    return ep_isJack([(MRAVOutputDevice *)device deviceType], [device deviceSubtype]);
 }
 
-// AVFoundation counts the types from 0, one less than MediaRemote. The subtypes are the same.
 BOOL isJackOutputDevice(id device) {
     if (![device respondsToSelector:@selector(deviceSubType)]) return NO;
-    NSInteger type = [(AVOutputDevice *)device deviceType] + 1, subtype = [device deviceSubType];
-    if (type == TypeAirPlay || type == TypeBluetooth || type == TypeCarPlay) return NO;
-    return subtype == SubtypeHeadphones || subtype == SubtypeHeadset;
+    return ep_isJackAV([(AVOutputDevice *)device deviceType], [device deviceSubType]);
 }
 
 NSString *describeRoute(id route) {

@@ -3,6 +3,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "core.h"
 #import "earpods.h"
 #import "log.h"
 #import "report.h"
@@ -30,7 +31,6 @@
 @end
 
 static __weak CCUIModularControlCenterOverlayViewController *controlCenter;
-static NSNumber *lastPlug; // Nil until it is known. Main thread only.
 
 %group ControlCenter
 %hook CCUIModularControlCenterOverlayViewController
@@ -61,34 +61,24 @@ void hookControlCenter(void) {
     %init(ControlCenter);
 }
 
-NSNumber *readPlug(void) {
+int readPlug(void) {
     Class class = %c(AVSystemController);
-    if (![class respondsToSelector:@selector(sharedAVSystemController)]) return nil;
+    if (![class respondsToSelector:@selector(sharedAVSystemController)]) return EP_UNKNOWN;
     AVSystemController *system = [class sharedAVSystemController];
-    if (![system respondsToSelector:@selector(attributeForKey:)]) return nil;
+    if (![system respondsToSelector:@selector(attributeForKey:)]) return EP_UNKNOWN;
     id value = [system attributeForKey:@"AVSystemController_HeadphoneJackIsConnectedAttribute"];
-    return [value isKindOfClass:[NSNumber class]] ? @([value boolValue]) : nil;
+    return [value isKindOfClass:[NSNumber class]] ? [value boolValue] : EP_UNKNOWN;
 }
 
-void plugChecked(NSNumber *plug) {
-    if (!plug || [plug isEqual:lastPlug]) return;
-    BOOL first = !lastPlug;
-    lastPlug = plug;
-    if (first) return;
-
+void showPlug(BOOL plug) {
     // The hook is only there if everything used below exists. With Control Center closed, the
     // text could wait and come out when it is opened.
     CCUIModularControlCenterOverlayViewController *controller = controlCenter;
     BOOL visible = controller && [[%c(SBControlCenterController) sharedInstance] isVisible];
-    note(@"plug: %@, control center loaded %d visible %d", plug, controller != nil, visible);
+    note(@"plug: %d, control center loaded %d visible %d", plug, controller != nil, visible);
     if (!visible) return;
-    NSString *message = [NSString stringWithFormat:@"%@: %@", EARPODS_NAME,
-        plug.boolValue ? @"Connected" : @"Disconnected"];
+    NSString *message = [NSString stringWithFormat:@"%@: %s", EARPODS_NAME, ep_plugText(plug)];
     [controller contentModuleContext:[[%c(CCUIContentModuleContext) alloc]
                                          initWithModuleIdentifier:@"io.github.infafs.earpodsrevival"]
                  enqueueStatusUpdate:[%c(CCUIStatusUpdate) statusUpdateWithMessage:message type:0]];
-}
-
-NSString *describePlug(void) {
-    return lastPlug ? lastPlug.stringValue : @"unknown";
 }

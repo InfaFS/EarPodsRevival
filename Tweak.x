@@ -5,6 +5,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "core.h"
 #import "earpods.h"
 #import "log.h"
 #import "report.h"
@@ -52,6 +53,7 @@
 
 static char jackKey, sliderKey;
 BOOL jackInUse;
+static ep_output output = EP_OUTPUT_START; // Main thread only.
 static BOOL ready;
 
 // The output chosen in AirPlay, asked directly: the copies that the player keeps can be old.
@@ -90,19 +92,18 @@ static NSString *describeOutput(void) {
 // iOS can announce a change of output before the output says what it is now, so the status bar
 // asks again until it settles. A new change starts over. Main thread only.
 void checkJack(void) {
-    static NSUInteger lastCheck;
     if (!ready) return;
-    NSUInteger check = ++lastCheck;
+    unsigned long check = ep_newCheck(&output);
     for (NSNumber *delay in @[@0, @0.3, @1]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL inUse = readJack();
-            NSNumber *plug = readPlug();
-            note(@"check %lu after %@: jack %d plug %@; %@", (unsigned long)check, delay, inUse, plug, describeOutput());
+            int plug = readPlug();
+            note(@"check %lu after %@: jack %d plug %d; %@", check, delay, inUse, plug, describeOutput());
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (check != lastCheck) return;
-                plugChecked(plug);
-                if (inUse == jackInUse) return;
+                int changes = ep_apply(&output, check, inUse, plug);
+                if (changes & EP_PLUG_CHANGED) showPlug(plug);
+                if (!(changes & EP_JACK_CHANGED)) return;
                 jackInUse = inUse;
                 refreshStatusBar();
                 note(@"status bar: jack %d", inUse);
@@ -138,7 +139,7 @@ UIImage *earPodsImage(UIImage *original, CGFloat side) {
     };
     UIImage *image = symbol(points);
     CGFloat current = MAX(image.size.width, image.size.height);
-    if (target > 0 && current > 0) image = symbol(points * target / current);
+    image = symbol(ep_symbolSize(points, current, target));
     image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     if (image) [cache setObject:image forKey:@(target)];
     return image;
@@ -267,7 +268,7 @@ static void start(void) {
         }];
     }
     startReport(^{
-        return [NSString stringWithFormat:@"jack %d plug %@; %@\n%@", jackInUse, describePlug(), describeOutput(), describeStatusBars()];
+        return [NSString stringWithFormat:@"jack %d plug %d; %@\n%@", output.jack, output.plug, describeOutput(), describeStatusBars()];
     });
     LOG("loaded");
 }

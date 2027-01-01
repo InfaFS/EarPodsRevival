@@ -38,6 +38,9 @@ If the tweak does not find the system classes it expects, it changes nothing the
 - **You cannot uninstall it:** reboot (the device starts unjailbroken), disable tweak
   injection in Dopamine, jailbreak again and uninstall.
 
+## Tests
+`make -C tests` tests the logic that does not depend on iOS. It only needs `make` and a C compiler.
+
 ## License
 [MIT](LICENSE).
 

@@ -29,10 +29,9 @@ NSString *describeStatusBars(void);
 
 void hookControlCenter(void);
 
-// Whether something is plugged into the jack, even if sound goes out elsewhere. Nil if unknown.
+// Whether something is plugged into the jack, even if sound goes out elsewhere: 0, 1 or EP_UNKNOWN.
 // It may ask another process, so never from the main thread.
-NSNumber *readPlug(void);
+int readPlug(void);
 
-// Shows the text in Control Center, if it is open and this changed. Main thread only.
-void plugChecked(NSNumber *plug);
-NSString *describePlug(void);
+// Shows the text in Control Center, if it is open. Main thread only.
+void showPlug(BOOL plug);
