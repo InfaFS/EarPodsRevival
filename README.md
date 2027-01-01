@@ -10,6 +10,7 @@ Apple's own symbol, instead of the generic “Headphones”.
   screen, Apple Music and Podcasts
 - Icon in the status bar or in Control Center, wherever iOS shows the one of Bluetooth
   headphones
+- A short text in Control Center, while it is open, when they are connected or disconnected
 - A panel in Settings lets you turn the tweak on or off and respring; close Apple Music and
   Podcasts too, so they pick up the change
 

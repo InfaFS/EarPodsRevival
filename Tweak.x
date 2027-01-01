@@ -97,9 +97,12 @@ void checkJack(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.doubleValue * NSEC_PER_SEC),
                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             BOOL inUse = readJack();
-            note(@"check %lu after %@: jack %d; %@", (unsigned long)check, delay, inUse, describeOutput());
+            NSNumber *plug = readPlug();
+            note(@"check %lu after %@: jack %d plug %@; %@", (unsigned long)check, delay, inUse, plug, describeOutput());
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (check != lastCheck || inUse == jackInUse) return;
+                if (check != lastCheck) return;
+                plugChecked(plug);
+                if (inUse == jackInUse) return;
                 jackInUse = inUse;
                 refreshStatusBar();
                 note(@"status bar: jack %d", inUse);
@@ -254,6 +257,7 @@ static void start(void) {
 
     for (NSString *name in @[@"AVOutputContextOutputDevicesDidChangeNotification",
                              @"AVOutputContextOutputDeviceDidChangeNotification",
+                             @"AVSystemController_HeadphoneJackIsConnectedDidChangeNotification",
                              AVAudioSessionRouteChangeNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil
                                                          queue:NSOperationQueue.mainQueue
@@ -263,7 +267,7 @@ static void start(void) {
         }];
     }
     startReport(^{
-        return [NSString stringWithFormat:@"jack %d; %@\n%@", jackInUse, describeOutput(), describeStatusBars()];
+        return [NSString stringWithFormat:@"jack %d plug %@; %@\n%@", jackInUse, describePlug(), describeOutput(), describeStatusBars()];
     });
     LOG("loaded");
 }
@@ -273,6 +277,7 @@ static void start(void) {
     hookRoutes();
     if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.springboard"]) return;
     hookStatusBar();
+    hookControlCenter();
     // Nothing else is touched until SpringBoard has started: using images before can hang it.
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification
                                                     object:nil queue:nil

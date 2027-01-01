@@ -6,7 +6,7 @@ INSTALL_TARGET_PROCESSES = SpringBoard
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = EarPodsRevival
-EarPodsRevival_FILES = Tweak.x Routes.x StatusBar.x Report.m
+EarPodsRevival_FILES = Tweak.x Routes.x StatusBar.x ControlCenter.x Report.m
 EarPodsRevival_CFLAGS = -fobjc-arc
 EarPodsRevival_FRAMEWORKS = UIKit AVFoundation
 
